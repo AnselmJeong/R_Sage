@@ -106,7 +106,7 @@ specified_graph <- function(paths, names_ok) {
     a <- one(r$from)
     b <- one(r$to)
     type <- one(r$type) %||% "regression"
-    if (is.null(a) || is.null(b)) next
+    if (is.null(a) || is.null(b) || identical(type, "independent")) next
     if (!a %in% names_ok || !b %in% names_ok) {
       problems <- c(problems, sprintf("데이터에 없는 변수: %s", paste(setdiff(c(a, b), names_ok), collapse = ", ")))
       next

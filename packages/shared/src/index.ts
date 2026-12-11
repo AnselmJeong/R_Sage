@@ -468,6 +468,8 @@ export interface AnalysisRowField {
   labels?: Record<string, string>;
   /** A column field's choice for "none", when none means something (e.g. "every text variable"). */
   emptyLabel?: string;
+  /** Column width in pixels (a select is 64 by default; other fields share the rest). */
+  width?: number;
 }
 
 /**

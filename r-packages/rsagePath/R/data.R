@@ -12,6 +12,15 @@ tier_of <- function(o) {
   out
 }
 
+# The variable boxes as options for a suggestion: tiers as arrays, the
+# cluster as one name (left out when empty).
+variables_options <- function(o) {
+  out <- lapply(stats::setNames(names(TIERS), names(TIERS)), function(t) I(as.character(unlist(o$variables[[t]]))))
+  cl <- one(o$variables$cluster)
+  if (!is.null(cl)) out$cluster <- cl
+  out
+}
+
 # Converts the chosen columns to numbers a Gaussian path model can use.
 # Two-level categories become 0/1, ordered factors their level number;
 # other categories, dates and constants are dropped with a note.

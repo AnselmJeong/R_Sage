@@ -604,7 +604,7 @@ function RowsField({
   const props = item.properties ?? {};
   const blank = () => Object.fromEntries(c.fields.map((f) => [f.key, props[f.key]?.default ?? (f.type === "column" || f.type === "level" ? null : "")]));
   const set = (i: number, key: string, v: unknown) => onChange(value.map((r, j) => (j === i ? { ...r, [key]: v } : r)));
-  const grid = { gridTemplateColumns: `${c.fields.map((f) => (f.type === "select" ? "64px" : "minmax(0, 1fr)")).join(" ")} 18px` };
+  const grid = { gridTemplateColumns: `${c.fields.map((f) => (f.width ? `${f.width}px` : f.type === "select" ? "64px" : "minmax(0, 1fr)")).join(" ")} 18px` };
   return (
     <div className="an-rows">
       {value.length > 0 && (

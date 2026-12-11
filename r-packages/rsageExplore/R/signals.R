@@ -74,12 +74,14 @@ sug_regression <- function(outcome, family, continuous = character(), categorica
 }
 # Several numeric variables go with the target: a path model can sort out
 # which of them act directly and which through the others. The user fixes
-# the tiers (order) in the form; here they all start in one early tier.
+# the tiers (order) in the form; here they all start in one early tier. It
+# opens as exploration (saturated model, simplified with selection
+# stability), since nothing was hypothesised before seeing the data.
 sug_path <- function(target, numeric_vars, family) {
   v <- utils::head(as.character(numeric_vars), 6)
   if (length(v) < 3 || !family %in% c("gaussian", "binomial")) return(list())
   list(rsage::rs_suggest("경로 탐색 열기", KEY$path,
-                         list(variables = list(early = I(v), outcome = I(target)), structure = list(source = "learned"),
+                         list(variables = list(early = I(v), outcome = I(target)), workflow = list(type = "exploratory"), structure = list(source = "saturated"),
                               focus = list(exposure = v[1], outcome = target)),
                          title = paste0("경로 탐색: ", target)))
 }

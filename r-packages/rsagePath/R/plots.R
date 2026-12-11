@@ -88,15 +88,31 @@ draw_graph <- function(layout, edges, title_legend = NULL) {
     # Arrows that skip a tier or stay in one column would cross the boxes in
     # between, so they bend; the label sits on the bend.
     reg$bend <- abs(reg$x2 - reg$x1) > 3.5 | abs(reg$x2 - reg$x1) < 1e-9
-    # Bend away from the middle of the figure: upper arrows up, lower ones down.
+    # The middle of a bend, for a curvature: the arc is drawn in inches, so
+    # the offset is converted between the x and y scales.
+    bend_mid <- function(cv) {
+      k <- 0.5 * cv
+      list(x = (reg$sx1 + reg$sx2) / 2 + k * (reg$sy2 - reg$sy1) * geo$sy / geo$sx,
+           y = (reg$sy1 + reg$sy2) / 2 - k * (reg$sx2 - reg$sx1) * geo$sx / geo$sy)
+    }
+    # Bend to the side whose arc passes farther from the other boxes
+    # (ties: away from the middle of the figure).
+    clearance <- function(m) vapply(seq_len(nrow(reg)), function(i) {
+      others <- layout[!layout$name %in% c(reg$from[i], reg$to[i]), , drop = FALSE]
+      if (!nrow(others)) return(Inf)
+      min(sqrt(((others$x - m$x[i]) * geo$sx)^2 + ((others$y - m$y[i]) * geo$sy)^2))
+    }, 0)
     mid <- mean(range(layout$y))
-    reg$curv <- ifelse((reg$y1 + reg$y2) / 2 >= mid, -CURVE, CURVE)
-    k <- 0.37 * reg$curv
+    away <- ifelse((reg$y1 + reg$y2) / 2 >= mid, -CURVE, CURVE)
+    up <- clearance(bend_mid(away))
+    down <- clearance(bend_mid(-away))
+    reg$curv <- ifelse(down > up + 0.05, -away, away)
+    bm <- bend_mid(reg$curv)
     # Labels of slanted arrows sit nearer their start so arrows crossing in
     # an X keep their labels apart.
     at <- ifelse(abs(reg$y2 - reg$y1) > 1e-9, 0.33, 0.55)
-    reg$lx <- ifelse(reg$bend, (reg$sx1 + reg$sx2) / 2 + k * (reg$sy2 - reg$sy1), reg$sx1 + (reg$sx2 - reg$sx1) * at)
-    reg$ly <- ifelse(reg$bend, (reg$sy1 + reg$sy2) / 2 - k * (reg$sx2 - reg$sx1), reg$sy1 + (reg$sy2 - reg$sy1) * at)
+    reg$lx <- ifelse(reg$bend, bm$x, reg$sx1 + (reg$sx2 - reg$sx1) * at)
+    reg$ly <- ifelse(reg$bend, bm$y, reg$sy1 + (reg$sy2 - reg$sy1) * at)
     aes_e <- ggplot2::aes(x = .data$sx1, y = .data$sy1, xend = .data$sx2, yend = .data$sy2,
                           colour = .data$colour, linetype = .data$linetype, linewidth = .data$width, alpha = .data$alpha)
     arr <- grid::arrow(length = grid::unit(0.09, "inches"), type = "closed")
