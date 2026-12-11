@@ -1,18 +1,24 @@
-# Path analysis and exploratory causal graphs for several observed
-# variables. Variables sit in ordered tiers; the structure is learned
-# (bnlearn), saturated or given; lavaan or blavaan estimates it; effects are
+# Path analysis for several observed variables. The default engine follows
+# the piecewiseSEM workflow (psem_analyse.R): the study type is recorded,
+# missing arrows are tested by d-separation and Fisher's C, and exploration
+# starts from the saturated model. The earlier lavaan / blavaan engine
+# (estimation.engine = "lavaan") is kept below: variables sit in ordered
+# tiers; the structure is learned (bnlearn), saturated or given; effects are
 # split into direct and indirect parts and the other variables are sorted
 # into confounders, mediators and colliders. See docs/modules/path.md.
 
 #' Default options
 defaults <- function() {
   list(
-    variables = list(background = character(), early = character(), middle = character(), outcome = character()),
-    structure = list(source = "learned", algorithm = "hc", score = "bic", alpha = "0.05", bootstrap = 200L, threshold = "auto",
+    workflow = list(type = "exploratory", alpha = "0.05", recorded = NULL),
+    variables = list(background = character(), early = character(), middle = character(), outcome = character(), cluster = NULL),
+    structure = list(source = "saturated", algorithm = "hc", score = "bic", alpha = "0.05", bootstrap = 200L, threshold = "auto",
                      withinTier = "covary", required = list(), forbidden = list()),
     paths = list(),
+    alternatives = list(),
+    families = list(),
     focus = list(exposure = NULL, outcome = NULL),
-    estimation = list(method = "ml", scale = "standardized", missing = "listwise", inference = "bootstrap", bootstrap = 1000L,
+    estimation = list(engine = "psem", method = "ml", scale = "standardized", missing = "listwise", inference = "bootstrap", bootstrap = 1000L,
                       bayes = list(prior = "moderate", chains = 3L, burnin = 1000L, draws = 1000L)),
     confirm = list(enabled = FALSE, fraction = "0.5"),
     seed = 2026L,
@@ -36,9 +42,12 @@ REGRESSION <- "org.rsage.regression/regression"
 #' @examples
 #' analyse(mtcars, list(variables = list(background = "cyl", early = "wt", middle = "hp", outcome = "mpg"),
 #'                      structure = list(source = "saturated"), focus = list(exposure = "wt", outcome = "mpg")))
+#' analyse(mtcars, list(workflow = list(type = "confirmatory"),
+#'                      paths = list(list(from = "wt", to = "hp"), list(from = "hp", to = "mpg"))))
 analyse <- function(data, options = list()) {
   stopifnot(is.data.frame(data))
   o <- rsage::rs_merge_options(options, defaults())
+  if (!identical(o$estimation$engine, "lavaan")) return(analyse_psem(data, o))
   src <- o$structure$source %||% "learned"
   if (!src %in% names(SOURCE_LABEL)) src <- "learned"
   tier <- tier_of(o)
@@ -520,7 +529,7 @@ structure_hint <- function(edges, ct, o, split) {
   if (!nrow(edges)) return(NULL)
   arrows <- edges[edges$type == "regression", , drop = FALSE]
   paths <- lapply(seq_len(nrow(edges)), function(i) list(from = edges$from[i], type = edges$type[i], to = edges$to[i]))
-  opts <- list(variables = lapply(o$variables, function(v) I(as.character(unlist(v)))),
+  opts <- list(variables = variables_options(o),
                structure = list(source = "specified"), paths = paths,
                estimation = o$estimation, seed = as.integer(num(o$seed, 2026)))
   fx <- one(o$focus$exposure)

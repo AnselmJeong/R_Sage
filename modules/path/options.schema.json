@@ -3,6 +3,42 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "confirmatory",
+            "alternatives",
+            "exploratory"
+          ],
+          "default": "exploratory",
+          "description": "Step 0 of the psem workflow, decided before seeing the data (Jöreskog 1993). confirmatory = one prior DAG is tested (its rejection and its coefficients are confirmatory); alternatives = competing DAGs fixed in advance (model A = paths, B-D = alternatives) are tested and the survivors compared by log-likelihood AICc; exploratory = the graph is built from the data (saturated model simplified with selection stability, a learned graph, or a modified path list); results are hypotheses."
+        },
+        "alpha": {
+          "type": "string",
+          "enum": [
+            "0.1",
+            "0.05",
+            "0.01"
+          ],
+          "default": "0.05",
+          "description": "Decision rule: the model is rejected when Fisher's C has p below this level (judged for the model as a whole, not claim by claim)."
+        },
+        "recorded": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Where and when the plan was recorded before seeing the data (e.g. '2026-12-01 analysis plan'). Shown in the plan table; a confirmatory analysis without it gets a note."
+        }
+      },
+      "default": {},
+      "description": "The study type and decision rule (psem engine)."
+    },
     "variables": {
       "type": "object",
       "additionalProperties": false,
@@ -38,6 +74,14 @@
           },
           "default": [],
           "description": "Tier 4: outcomes."
+        },
+        "cluster": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Cluster (patient, site): every equation gets a random intercept per cluster (lme4) and bootstrap resamples whole clusters. psem engine only."
         }
       },
       "default": {},
@@ -54,8 +98,8 @@
             "saturated",
             "specified"
           ],
-          "default": "learned",
-          "description": "Where the graph comes from: learned from the data under the tier order (bnlearn bootstrap model averaging), every forward arrow the tiers allow (saturated), or the `paths` list."
+          "default": "saturated",
+          "description": "Exploratory graph (psem engine) or the graph of the lavaan engine: every forward arrow the tiers allow (saturated; psem simplifies it by the 95% interval rule and reports selection stability), learned from the data under the tier order (bnlearn), or the `paths` list (a modified graph; post-hoc rows are marked). Confirmatory and alternatives always use `paths`."
         },
         "algorithm": {
           "type": "string",
@@ -192,10 +236,11 @@
             "type": "string",
             "enum": [
               "regression",
-              "covariance"
+              "covariance",
+              "independent"
             ],
             "default": "regression",
-            "description": "regression = arrow from -> to; covariance = undirected residual covariance."
+            "description": "regression = arrow from -> to; covariance = correlated error (a %~~% b: measurement redundancy, an unmeasured common cause, or an exogenous pair whose association is taken for granted), removed from the tests; independent = an exogenous pair whose independence is claimed (⊥), tested and added to Fisher's C."
           },
           "to": {
             "type": [
@@ -204,11 +249,111 @@
             ],
             "default": null,
             "description": "Arrow end (outcome) or the other end of a covariance."
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "prior",
+              "posthoc"
+            ],
+            "default": "prior",
+            "description": "prior = set before seeing the data; posthoc = added after a rejection (step 6A), drawn in another colour and reported as exploratory."
+          },
+          "reason": {
+            "type": "string",
+            "default": "",
+            "description": "Why the arrow (or correlated error) is there: time order, mechanism, earlier studies."
           }
         }
       },
       "default": [],
-      "description": "Specified structure: the model's arrows and covariances. Used when structure.source is specified. Tiers are optional then (layout follows the arrows)."
+      "description": "Model A, the prior DAG: arrows, correlated errors and claimed independences of exogenous pairs. Missing arrows are the hypotheses tested by d-separation. Used by confirmatory and alternatives, and by exploratory when structure.source is specified (lavaan engine: arrows and covariances)."
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string",
+            "enum": [
+              "B",
+              "C",
+              "D"
+            ],
+            "default": "B",
+            "description": "Candidate model this change belongs to."
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "default": "add",
+            "description": "Add the link to model A or remove it."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Arrow start or one end."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "regression",
+              "covariance"
+            ],
+            "default": "regression",
+            "description": "Arrow or correlated error."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Arrow end or the other end."
+          }
+        }
+      },
+      "default": [],
+      "description": "Pre-specified alternatives (workflow.type alternatives): each candidate B, C, D is model A with these changes. Every candidate is tested by d-separation; survivors are compared by log-likelihood AICc on the same complete cases."
+    },
+    "families": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "variable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "An endogenous variable."
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "gaussian",
+              "binomial",
+              "poisson",
+              "negbin"
+            ],
+            "default": "auto",
+            "description": "auto = logistic for 0/1, linear otherwise; poisson / negbin for counts (MASS::glm.nb)."
+          }
+        }
+      },
+      "default": [],
+      "description": "Regression family per variable (psem engine). Values a family cannot take fall back to linear with a note."
     },
     "focus": {
       "type": "object",
@@ -238,6 +383,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "engine": {
+          "type": "string",
+          "enum": [
+            "psem",
+            "lavaan"
+          ],
+          "default": "psem",
+          "description": "psem = the piecewiseSEM workflow (d-separation tests, one regression per variable, complete cases); lavaan = the earlier covariance-based engine (lavaan / blavaan, fit indices, FIML)."
+        },
         "method": {
           "type": "string",
           "enum": [
@@ -254,7 +408,7 @@
             "raw"
           ],
           "default": "standardized",
-          "description": "standardized fits z-scored data, so coefficients and effects are in SD units; raw keeps original units."
+          "description": "psem: coefficients are fitted in original units; standardized reports effects and the diagram in piecewiseSEM's standardized coefficients, raw in original units. lavaan: standardized fits z-scored data."
         },
         "missing": {
           "type": "string",
@@ -280,7 +434,7 @@
           "default": 1000,
           "minimum": 100,
           "maximum": 10000,
-          "description": "Bootstrap resamples (Monte Carlo uses at least 5000 draws)."
+          "description": "Bootstrap resamples: indirect-effect intervals and selection stability (psem, refitting every equation; whole clusters when there is a cluster) or lavaan bootstrap (Monte Carlo uses at least 5000 draws)."
         },
         "bayes": {
           "type": "object",

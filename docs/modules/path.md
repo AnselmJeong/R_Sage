@@ -2,6 +2,8 @@
 
 _2026-11-09 · 계획서 겸 스펙 · [모듈 작성 가이드](../module-authoring-guide.md) 3장 형식을 따른다._
 
+> **2026-12-12 (0.3): 기본 엔진을 piecewiseSEM workflow로 바꿨다.** Anselm의 요청("경로탐색 module이 확고한 이론적 기반을 갖추지 못한 것 같다")에 따라, 업로드한 "psem 기반 다변수 경로분석 workflow"(0~7단계)를 그대로 구현했다. 스펙은 아래 13절이다. 1~12절은 이전 lavaan 엔진의 스펙이며, `estimation.engine: "lavaan"`으로 그대로 쓸 수 있다.
+
 ## 0. 왜 이 모듈인가
 
 Anselm의 요청(2026-11-09): 작은 표본에서 변수를 여러 개 다루는 일이 많다. 대표 독립변수와 종속변수를 정해 분석하는 것이 정석이지만, 실제로는 무엇을 공변인으로 써야 할지, 어떤 변수가 다른 변수와 어떻게 이어지는지, 그 연결이 직접인지 간접인지 모른다. 그래서 부정확하더라도 경로(인과 그래프)를 그려 보는 모듈이 필요하다. lavaan(lavaanExtra, blavaan)으로 분석하고 tidySEM으로 그린다.
@@ -183,7 +185,8 @@ section 순서: `분석 개요` → `구조 찾기` → `경로 계수` → `효
 | --- | --- |
 | 0.1 (#53) | 위 전부: 찾기·포화·지정, ML·부트스트랩·몬테카를로, blavaan, tidySEM 그림, 효과 분해, 공변인 안내, 수정지수, 탐색 안내 제안 |
 | 0.2 | 확인용 분할(찾기는 한쪽, 추정은 다른 쪽), 찾은 구조를 경로 목록으로 옮겨 편집하는 버튼 (아래 12절) |
-| 0.3 | 다집단 비교 |
+| 0.3 (2026-12-12) | piecewiseSEM workflow를 기본 엔진으로 (13절). lavaan 엔진은 `estimation.engine: "lavaan"` |
+| 0.4 | 다집단 비교(`piecewiseSEM::multigroup`), pwSEM(GAM, 일반화 공분산, 순열 검정) |
 | 이후 | 잠재변수 SEM, 조절된 매개, 순서형 내생 변수(WLSMV), 편상관 네트워크 |
 
 ## 11. 검증
@@ -205,3 +208,41 @@ section 순서: `분석 개요` → `구조 찾기` → `경로 계수` → `효
 
 - 찾기 모드 결과에 "찾은 구조" 카드(화살표·상관 수, 주요 화살표)를 더하고, 버튼 "이 구조를 경로 목록으로 열기"는 `structure.source: "specified"`, 채택한 연결을 담은 `paths`, 같은 단계·노출/결과·추정·seed·분할 옵션으로 새 탭을 연다. 사용자는 경로 목록에서 화살표를 더하거나 빼고 방향을 바꿔 다시 추정한다.
 - 분할을 켰다면 카드에 "확인용 행에서 화살표 k개 중 j개의 95% 구간이 0을 포함하지 않음"을 적는다.
+
+## 13. 0.3: piecewiseSEM workflow (2026-12-12)
+
+원칙 세 가지: 모형 검정의 대상은 **빠진 화살표**뿐이다. 있는 화살표는 검정하지 않고 효과 크기로 **추정**한다. 데이터를 보기 전에 정한 것과 본 뒤에 정한 것을 끝까지 구분해 보고한다. 코드: `R/psem_analyse.R`(흐름), `R/psem_fit.R`(엔진), `R/psem_effects.R`(Wright 분해).
+
+### 단계와 옵션
+
+| 단계 | 옵션 | 동작 | 결과 |
+| --- | --- | --- | --- |
+| 0. 연구 성격 | `workflow.type` (confirmatory / alternatives / exploratory), `workflow.alpha`, `workflow.recorded` | 결과의 지위를 정한다. 확증에서 사전 기록이 없으면 알림 | 표 `plan` |
+| 1. DAG와 검정 가능성 | `paths` 행 `{from, type: → / ↔ / ⊥, to, origin: 사전 / 사후, reason}` | k = V(V−1)/2 − A − E와 psem 기저 집합을 비교. 외생 쌍은 ↔(검정에서 뺌), ⊥(직접 검정해 C에 더함), 지정 안 함(빠졌다고 알림)으로 나눈다. 근거 없는 경로 알림. k = 0이면 포화 알림, k < 3이면 검정력 알림 | 표 `dag`, `testability` |
+| 2. 회귀와 자료 | `families` 행 `{variable, family: auto / gaussian / binomial / poisson / negbin}`, `variables.cluster` | 내생 변수마다 부모로 회귀(lm, glm, MASS::glm.nb, 묶음이면 lme4 무작위 절편). 모든 식에 같은 완전 사례. 값이 맞지 않는 family는 선형으로 바꾸고 알림. 포아송 과산포, glm 수렴, singular fit 점검 | 표 `sample`, `dropout`, `equations` |
+| 3. d-sep 판정 | | `piecewiseSEM::dSep(conserve = TRUE, conditioning = TRUE)` + ⊥ 주장, C = −2 Σ ln p ~ χ²(2k), p < α면 기각 | 표 `claims`, `verdict`, 판정 카드 |
+| 4A. 기각되지 않음 | | 포함한 화살표를 모두 남겨 5단계로 | |
+| 4B. 기각됨 | | 계수를 내지 않는다. 깨진 주장 카드와 버튼(그 쌍에 화살표 하나 더해 탐색으로 열기: 단계가 다르면 앞 → 뒤, 같거나 모르면 ↔) | 카드 `broken` |
+| 4C. 대안 비교 | `alternatives` 행 `{model: B / C / D, change: add / remove, from, type, to}` | 후보마다 d-sep, 기각된 후보 탈락, 나머지를 로그우도 AICc(부모 없는 변수는 x ~ 1, 혼합 모형은 ML)로 비교. ΔAICc, Akaike 가중치, d-sep AIC(C + 2K), 해석. AIC가 같으면 동등 DAG 알림. 계수는 최선 후보 | 표 `comparison`, 후보별 `testability*`, `claims*` |
+| 5. 계수와 효과 | `focus.*`, `estimation.scale`, `estimation.bootstrap` | `coefs()`의 추정값, 95% 구간(lm은 t, 그 밖은 z), 검출 여부, 검출 가능한 최소 효과 1.96×SE. Wright 규칙으로 직접·경로별 간접·총효과, 모든 식을 다시 적합하는 부트스트랩(묶음이면 묶음 단위) 구간. 비선형 연결, 경로 위 상관된 오차, association 표현 알림 | 표 `coefficients`, `effects`, `all_effects`, `roles`, `adjustment`, 그림 `diagram`, `effects` |
+| 6A. 사후 수정 | `structure.source: "specified"` + `origin: "posthoc"` | 수정 전(사전 경로만)과 후의 C를 나란히 | 표 `modification` |
+| 6B. 포화 단순화 | `structure.source: "saturated"` (탐색 기본) | 포화 모형 계수가 주 결과. 95% 구간이 0을 포함한 경로를 뺀 단순화 모형의 d-sep은 정합성 점검. 부트스트랩마다 같은 규칙을 적용한 선택 안정성. `confirm.enabled`면 탐색용 행에서 단순화하고 확인용 행에서 검정(확증적) | 표 `simplification`, `claims_simplified`, `verdict_simplified`, `claims_confirm`, `verdict_confirm` |
+| 7. 보고 | | 성격별 방법 절 문장(숫자를 채움), 결과 문장, 그림 설명. 그림: 검출 = 실선 + 숫자, 검출 안 됨 = 점선, 사후 수정 = 보라색, 상관된 오차 = 회색 곡선, 생략 경로는 그리지 않음 | 표 `report_text`, `report_rules`, `code`(psem 재현 코드) |
+
+`structure.source: "learned"`(bnlearn)도 탐색에서 쓸 수 있다. 찾은 구조를 psem으로 적합하고 d-sep은 정합성 점검으로 낸다.
+
+### 메뉴
+
+- 구조방정식 › 경로 탐색 = `workflow.type: "exploratory"`, `structure.source: "saturated"`
+- 구조방정식 › 경로 분석 = `workflow.type: "confirmatory"`, `structure.source: "specified"` (양식에서 "대안 모형 비교"로 바꿀 수 있다)
+- 탐색 안내의 "경로 탐색 열기"도 탐색(포화)으로 연다.
+
+### 검증 (tests/testthat/test-psem.R)
+
+- 참 DAG는 기각되지 않고, Fisher's C와 p가 `piecewiseSEM::fisherC`와, 계수가 `coefs()`와 같다. 간접효과 = a×b(표준화), 총효과 = 직접 + 간접.
+- 실제 화살표(x → y)를 뺀 DAG는 기각되고, 깨진 주장이 x ⊥ y이며, 계수를 내지 않고, 수정 버튼이 x → y를 사후 경로로 더한 탐색을 연다. 그 탐색에서 수정 전 p < 0.05, 후 p > 0.05.
+- 외생 쌍: 지정 안 함이 k와 기저 집합의 차이이고, ⊥는 주장을 하나 더하고, ↔는 k를 하나 줄인다.
+- 대안 비교: 기각 후보 탈락, 로그우도 AIC가 손으로 계산한 값(외생 변수 x ~ 1 포함)과 같고, 가중치 합 1.
+- family: 0/1은 자동 로지스틱, 포아송 지정, 맞지 않는 값은 선형으로. 로지스틱 표준화 계수가 psem(latent-linear)과 같다.
+- 탐색: 심지 않은 age → m만 제거되고 선택 안정성이 낮다. 나누기에서 확인 검정이 나온다.
+- 완전 사례, 묶음 자료(lmer, 묶음 부트스트랩), 한글 변수 이름, lavaan 엔진 전환, 알림.

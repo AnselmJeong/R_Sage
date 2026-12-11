@@ -1,20 +1,30 @@
 {
   "manifestVersion": 1,
   "id": "org.rsage.path",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "title": "경로 분석",
-  "description": "여러 변수가 어떻게 이어지는지 경로 모형으로 살펴봅니다. 변수를 순서(단계)에 넣고 데이터에서 구조를 찾거나 직접 지정한 뒤, 직접·간접·총효과를 나누고 공변인을 안내합니다. 작은 표본을 위한 연결 안정성과 베이지안 추정을 함께 씁니다.",
+  "description": "관측 변수들 사이의 인과 구조를 piecewiseSEM workflow로 검정하고 추정합니다. 분석 성격(확증·대안 비교·탐색)을 먼저 정하고, 빠진 화살표를 d-분리 검정과 Fisher's C로 판정하며, 변수마다 알맞은 회귀로 경로 계수와 직접·간접·총효과를 구하고, 경로의 종류를 구분해 보고합니다.",
   "publisherId": "org.rsage",
   "moduleApi": ">=0.1.0 <0.2.0",
   "runtime": {
     "kind": "r-package",
     "package": "rsagePath",
-    "packageVersion": "0.2.0",
+    "packageVersion": "0.3.0",
     "source": "rsagePath",
     "rVersion": ">=4.2.0",
     "rsageRuntime": ">=0.1.0 <0.2.0",
     "execution": "shared-session",
     "backends": [
+      {
+        "package": "lme4",
+        "role": "묶인 자료의 혼합 모형 (무작위 절편)",
+        "required": false
+      },
+      {
+        "package": "MASS",
+        "role": "개수 변수의 음이항 회귀",
+        "required": false
+      },
       {
         "package": "bnlearn",
         "role": "데이터에서 구조 찾기, 연결 안정성",
@@ -42,6 +52,7 @@
       }
     ],
     "requires": [
+      "piecewiseSEM",
       "lavaan",
       "ggplot2"
     ]
@@ -62,8 +73,11 @@
           ],
           "title": "경로 탐색",
           "preset": {
+            "workflow": {
+              "type": "exploratory"
+            },
             "structure": {
-              "source": "learned"
+              "source": "saturated"
             }
           }
         },
@@ -74,6 +88,9 @@
           ],
           "title": "경로 분석",
           "preset": {
+            "workflow": {
+              "type": "confirmatory"
+            },
             "structure": {
               "source": "specified"
             }
@@ -82,15 +99,15 @@
       ],
       "entrypoint": "analyse",
       "optionsSchema": "options.schema.json",
-      "optionsSchemaVersion": 1,
+      "optionsSchemaVersion": 2,
       "ui": "form.json",
       "resultSchemaVersion": 1,
       "requiresDataset": true,
       "assistant": {
-        "summary": "Path analysis / exploratory causal graph for several observed variables, aimed at small samples where covariates and routes are unknown. Variables go into ordered tiers (background, early, middle, outcome); arrows only run forward. The graph is learned from the data under the tier order (bnlearn bootstrap model averaging, hc/tabu/PC-stable, with required and forbidden links), taken as every forward path (saturated), or given as a path list (hypothesis/mediation models). Estimated with lavaan (ML, bootstrap or Monte Carlo intervals, FIML) or blavaan (Bayesian). Reports link stability, path coefficients, R², a tidySEM path diagram, the direct / path-specific indirect / total effect decomposition of a chosen X -> Y, covariate roles (confounder, mediator, collider) with dagitty minimal adjustment sets and a button to open the adjusted regression, fit indices, Bollen-Stine p and modification indices.",
+        "summary": "Path analysis of observed variables following the piecewiseSEM (psem) workflow. Step 0 records the study type: confirmatory (one prior DAG), alternatives (pre-specified competing DAGs: model A = paths, B-D = changes in alternatives) or exploratory. The DAG lists arrows, correlated errors (↔: measurement redundancy, unmeasured common cause) and claimed independences of exogenous pairs (⊥). The module counts testable claims (k = V(V-1)/2 - A - E vs the psem basis set), fits one regression per endogenous variable with its family (linear, logistic, Poisson, negative binomial, lme4 random intercept per cluster) on one complete-case data set, tests the missing arrows by d-separation (conserve, conditioning) and judges the whole model by Fisher's C. Not rejected: every included arrow is kept and estimated (4A). Rejected: broken claims are reported, coefficients withheld, and a one-link modification can be opened as exploratory (4B/6A). Alternatives: survivors ranked by log-likelihood AICc, ΔAICc and Akaike weights (4C). Exploratory: the saturated model's estimates are the main result, simplified by the 95% interval rule with bootstrap selection stability, optionally checked on held-out rows; a bnlearn learned graph is also possible. Coefficients are classified detected / not detected with the minimum detectable effect; direct, path-specific indirect and total effects come from Wright's rules with bootstrap intervals; covariate roles and adjustment sets; a 7-step report (methods and results sentences, figure caption; solid / dashed / purple post-hoc paths) and psem code. estimation.engine = lavaan keeps the earlier lavaan / blavaan engine (fit indices, FIML, Bayesian, modification indices).",
         "guide": "ai.md"
       }
     }
   ],
-  "homepage": "https://lavaan.ugent.be/"
+  "homepage": "https://jslefche.github.io/sem_book/"
 }

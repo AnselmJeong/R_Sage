@@ -76,15 +76,19 @@ const pdef = pathMod.analyses[0]!;
 describe("path module", () => {
   test("loads under 구조방정식 with a consistent form and default options", () => {
     expect(pdef.key).toBe("org.rsage.path/path");
-    expect(pathMod.requires).toEqual(expect.arrayContaining(["lavaan", "ggplot2"]));
-    expect(pathMod.backends.map((b) => b.package)).toEqual(expect.arrayContaining(["bnlearn", "dagitty", "tidySEM", "blavaan", "lavaanExtra"]));
+    expect(pathMod.requires).toEqual(expect.arrayContaining(["piecewiseSEM", "lavaan", "ggplot2"]));
+    expect(pathMod.backends.map((b) => b.package)).toEqual(expect.arrayContaining(["lme4", "MASS", "bnlearn", "dagitty", "tidySEM", "blavaan", "lavaanExtra"]));
     expect(formProblems(pdef.form, pdef.schema)).toEqual([]);
     expect(validateOptions(pdef.schema, fillDefaults(pdef.schema, {}))).toEqual([]);
     expect(pdef.entries.map((e) => e.menu)).toEqual([
       ["구조방정식", "경로 탐색"],
       ["구조방정식", "경로 분석"],
     ]);
-    expect(pdef.entries[1]!.preset).toEqual({ structure: { source: "specified" } });
+    expect(pdef.entries[0]!.preset).toEqual({ workflow: { type: "exploratory" }, structure: { source: "saturated" } });
+    expect(pdef.entries[1]!.preset).toEqual({ workflow: { type: "confirmatory" }, structure: { source: "specified" } });
+    const o = fillDefaults(pdef.schema, {});
+    expect(o.workflow.type).toBe("exploratory");
+    expect(o.estimation.engine).toBe("psem");
   });
 
   test("paths and known links are structured rows", () => {
@@ -95,6 +99,24 @@ describe("path module", () => {
     expect(validateOptions(pdef.schema, o)).toEqual([]);
     expect(validateOptions(pdef.schema, { ...o, paths: [{ from: "x", type: "causes", to: "y" }] }).length).toBeGreaterThan(0);
     expect(columnsUsed(pdef.form, o)).toEqual(expect.arrayContaining(["x", "y", "z", "a", "b", "c"]));
+  });
+
+  test("the psem workflow: claims, origins, alternatives, families and a cluster", () => {
+    const o = fillDefaults(pdef.schema, {
+      workflow: { type: "alternatives", alpha: "0.05", recorded: "2026-12-01 계획서" },
+      variables: { cluster: "patient" },
+      paths: [
+        { from: "x", type: "regression", to: "m", origin: "prior", reason: "시간 순서" },
+        { from: "m", type: "covariance", to: "m2" },
+        { from: "a", type: "independent", to: "b" },
+      ],
+      alternatives: [{ model: "B", change: "add", from: "x", type: "regression", to: "y" }],
+      families: [{ variable: "y", family: "binomial" }],
+    });
+    expect(validateOptions(pdef.schema, o)).toEqual([]);
+    expect(validateOptions(pdef.schema, { ...o, families: [{ variable: "y", family: "gamma" }] }).length).toBeGreaterThan(0);
+    expect(validateOptions(pdef.schema, { ...o, alternatives: [{ model: "E", change: "add", from: "x", type: "regression", to: "y" }] }).length).toBeGreaterThan(0);
+    expect(columnsUsed(pdef.form, o)).toEqual(expect.arrayContaining(["x", "m", "m2", "a", "b", "y", "patient"]));
   });
 });
 
@@ -498,7 +520,7 @@ live("missing-data analysis in a live session", async () => {
         variables: { background: ["cyl"], early: ["wt"], middle: ["hp"], outcome: ["mpg"] },
         structure: { source: "saturated" },
         focus: { exposure: "wt", outcome: "mpg" },
-        estimation: { inference: "standard" },
+        estimation: { engine: "lavaan", inference: "standard" },
       },
     });
     const done = await call("analysis.run", { id: inst.id });
@@ -521,7 +543,7 @@ live("missing-data analysis in a live session", async () => {
     const inst = await call("analysis.create", {
       analysis: "org.rsage.path/path",
       dataset: "cars3",
-      options: { variables: { early: ["wt"], outcome: ["mpg"] }, structure: { source: "saturated" }, estimation: { inference: "standard" } },
+      options: { variables: { early: ["wt"], outcome: ["mpg"] }, structure: { source: "saturated" }, estimation: { bootstrap: 100 } },
     });
     expect((await call("analysis.run", { id: inst.id })).lastRun.status).toBe("ok");
     // Another process reinstalled the package while this session kept the old one.
@@ -552,7 +574,7 @@ live("missing-data analysis in a live session", async () => {
         structure: { source: "learned", bootstrap: 50 },
         confirm: { enabled: true, fraction: "0.5" },
         focus: { exposure: "x", outcome: "y" },
-        estimation: { inference: "standard" },
+        estimation: { engine: "lavaan", inference: "standard" },
       },
     });
     const done = await call("analysis.run", { id: inst.id });
@@ -573,6 +595,36 @@ live("missing-data analysis in a live session", async () => {
     const again = await call("analysis.run", { id: made.id });
     expect(again.lastRun.status).toBe("ok");
     expect(again.result.notes.some((n: any) => n.code === "path_split")).toBe(true);
+    await call("analysis.delete", { id: made.id });
+    await call("analysis.delete", { id: inst.id });
+  }, 240_000);
+
+  test("a rejected prior DAG withholds coefficients and opens a one-link modification", async () => {
+    const prep = await call("analysis.prepare", { moduleId: "org.rsage.path" });
+    if (!prep.ready) return;
+    await host.session.evalText(
+      "set.seed(4); sim4 <- data.frame(a = rnorm(200)); sim4$x <- 0.5 * sim4$a + rnorm(200); sim4$m <- 0.6 * sim4$x + rnorm(200); sim4$y <- 0.5 * sim4$m + 0.4 * sim4$x + rnorm(200); invisible(NULL)",
+    );
+    const inst = await call("analysis.create", {
+      analysis: "org.rsage.path/path",
+      dataset: "sim4",
+      options: {
+        workflow: { type: "confirmatory" },
+        variables: { background: ["a"], early: ["x"], middle: ["m"], outcome: ["y"] },
+        paths: [{ from: "a", type: "regression", to: "x" }, { from: "x", type: "regression", to: "m" }, { from: "m", type: "regression", to: "y" }],
+        estimation: { bootstrap: 100 },
+      },
+    });
+    const done = await call("analysis.run", { id: inst.id });
+    expect(done.lastRun.status).toBe("ok");
+    expect(done.result.tables.find((t: any) => t.id === "verdict").rows[0].verdict).toBe("기각");
+    expect(done.result.tables.some((t: any) => t.id === "coefficients")).toBe(false);
+    const sug = done.result.hints.find((h: any) => h.id === "broken").suggestions[0];
+    expect(sug.options.workflow.type).toBe("exploratory");
+    const made = await call("analysis.create", { analysis: sug.analysis, dataset: "sim4", options: sug.options, title: sug.title });
+    const again = await call("analysis.run", { id: made.id });
+    expect(again.lastRun.status).toBe("ok");
+    expect(again.result.tables.some((t: any) => t.id === "modification")).toBe(true);
     await call("analysis.delete", { id: made.id });
     await call("analysis.delete", { id: inst.id });
   }, 240_000);

@@ -1,8 +1,15 @@
 Package: rsagePath
 Title: Path Analysis and Exploratory Causal Graph Module for R Sage
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: person("R Sage contributors", role = c("aut", "cre"), email = "noreply@rsage.dev")
-Description: Path analysis for several observed variables, aimed at small
+Description: Path analysis for several observed variables following the
+    'piecewiseSEM' workflow: the study type (confirmatory, pre-specified
+    alternatives, exploratory) is recorded first, the missing arrows of a
+    directed acyclic graph are tested by d-separation and Fisher's C with a
+    regression of the right family per variable, pre-specified alternatives
+    are compared by log-likelihood AIC, and exploration simplifies the
+    saturated model and reports selection stability. The earlier engine:
+    path analysis aimed at small
     samples where the covariates and the routes between variables are not
     known in advance. Variables are placed in ordered tiers (background,
     early, middle, outcome); arrows only run forward. The structure is
@@ -18,6 +25,6 @@ Description: Path analysis for several observed variables, aimed at small
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.2.0)
-Imports: rsage (>= 0.1.0), lavaan, ggplot2, stats, utils
-Suggests: bnlearn, dagitty, tidySEM, blavaan, lavaanExtra, testthat (>= 3.0.0)
+Imports: rsage (>= 0.1.0), piecewiseSEM, lavaan, ggplot2, stats, utils
+Suggests: lme4, MASS, bnlearn, dagitty, tidySEM, blavaan, lavaanExtra, testthat (>= 3.0.0)
 Config/testthat/edition: 3

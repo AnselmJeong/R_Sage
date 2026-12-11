@@ -1,3 +1,10 @@
+# The earlier lavaan / blavaan engine (estimation.engine = "lavaan"); its
+# default structure was "learned".
+analyse <- function(data, options = list()) {
+  base <- list(estimation = list(engine = "lavaan"), structure = list(source = "learned"))
+  rsagePath::analyse(data, utils::modifyList(base, options))
+}
+
 sim <- function(n = 300, seed = 11) {
   set.seed(seed)
   d <- data.frame(age = rnorm(n))
