@@ -123,3 +123,28 @@ test_that("figures export at their printed size", {
   dims <- dim(png::readPNG(png))
   expect_equal(dims[2], round(89 / 25.4 * 300), tolerance = 2)
 })
+
+test_that("the PDF device works here and is written the same way in document code", {
+  d <- pdf_device()
+  expect_true(d$name %in% c("cairo", "quartz", "pdf"))
+  r <- journal("ggplot(mtcars, aes(wt, mpg)) + geom_point()", list(family = "sans"))
+  expect_match(r$code, paste0("device = ", d$code), fixed = TRUE)
+  # The document code's device expression saves a PDF.
+  old <- setwd(tempdir())
+  on.exit(setwd(old))
+  env <- run_code(r$code)
+  expect_gt(file.size(file.path(tempdir(), "figures", "figure.pdf")), 0)
+})
+
+test_that("a failed export draws nothing on the session's device", {
+  f <- tempfile(fileext = ".rds")
+  saveRDS(ggplot(mtcars, aes(wt, mpg)) + geom_point(), f)
+  grDevices::pdf(NULL)
+  dev <- grDevices::dev.cur()
+  on.exit(grDevices::dev.off(dev))
+  before <- grDevices::dev.list()
+  expect_error(journal_export(f, file.path(tempdir(), "x.bmp"), "bmp", 89, 60))
+  expect_error(journal_export(f, "/proc/nope/x.pdf", "pdf", 89, 60))
+  expect_equal(grDevices::dev.list(), before)
+  expect_equal(grDevices::dev.cur(), dev)
+})

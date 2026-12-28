@@ -64,7 +64,8 @@ Set the final size before styling: draw at the printed width in mm and check typ
 - Size: ggsave("figures/name.pdf", p, width = 89, height = 60, units = "mm", device = cairo_pdf) and the chunk's #| fig-width/fig-height in inches (mm / 25.4). Type: theme_bw(base_size = 7, base_family = "Arial") or theme(text = element_text(size = 7)); tick labels one point smaller but not below the minimum; geom_text size is in mm (size = pt / .pt).
 - Line weight: linewidth is converted with .pt; 0.5 pt is about linewidth = 0.23.
 - Multi-panel figures: patchwork with plot_annotation(tag_levels = "a") (or "A") and theme(plot.tag = element_text(face = "bold")).
-- Fonts: Arial/Helvetica embedded (cairo_pdf embeds). Arial has no Hangul: for Korean labels use a Korean font (e.g. "Apple SD Gothic Neo") and say so.
+- PDF device: cairo_pdf embeds fonts, but CRAN's R for macOS needs XQuartz for cairo ("failed to load cairo DLL"). Check with rsageFigures::pdf_device()$name; on a Mac without cairo use device = function(filename, ...) grDevices::quartz(type = "pdf", file = filename, ...) (Quartz embeds Arial and Apple SD Gothic Neo).
+- Fonts: Arial/Helvetica embedded. Arial has no Hangul: for Korean labels use a Korean font (e.g. "Apple SD Gothic Neo") and say so.
 - Export vectors (PDF, or SVG with svglite for editable text) for plots; raster (ragg::agg_tiff) at ≥ 300 ppi, 600 for line art. Higher export dpi cannot restore pixels lost earlier.
 - These are design targets checked in December 2026, not a guarantee: tell the user to confirm the journal's current author instructions and AI-use policy (Science restricts AI-assisted illustrative art; data plots made from code are normally fine, disclose in Methods or acknowledgments).
 - Give a Methods sentence with actual versions: packageVersion("ggplot2"), and cite ggpubfigs (Steenwyk & Rokas 2021, Microbiology Resource Announcements 10:e00871-21) only if its themes were used.`,

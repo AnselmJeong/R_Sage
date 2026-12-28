@@ -35,7 +35,7 @@ iris는 17개 agent skill 묶음이다. 대부분은 LLM용 작업 지침이고,
    - 높이: 가로의 3:4(기본), 정사각, 1:2, 5:4 또는 mm 직접. 저널 최대 높이를 넘으면 실패로 표시
    - 테마: 단순(`theme_simple`), 큰 글자(`theme_big_simple`), 격자(`theme_grid`), 원래 테마 유지
 4. 막대 오른쪽에 점검 배지가 뜬다 (§4). 누르면 무엇이 기준에 못 미치는지 보인다.
-5. **내보내기**: PDF(cairo_pdf, 글꼴 내장), SVG(svglite, 글자 편집 가능), TIFF/PNG(ragg, 600ppi). 파일은 프로젝트의 `figures/`에 청크 라벨 이름으로 저장.
+5. **내보내기**: PDF(cairo_pdf, cairo가 없는 Mac에서는 Quartz PDF, 글꼴 내장), SVG(svglite, 글자 편집 가능), TIFF/PNG(ragg, 600ppi). 파일은 프로젝트의 `figures/`에 청크 라벨 이름으로 저장.
 6. **문서에 반영**: 청크에 테마 코드와 `ggsave()` 줄을 넣고 `fig-width`/`fig-height`를 인치로 맞춘다. diff 승인, ⌘Z 가능. tidyplots와 같은 `applyFigureConversion()` 흐름을 쓴다.
 7. **어시스턴트에게 검토**: 그림, 청크 코드, 고른 저널 규격, 점검 결과를 어시스턴트 입력란에 채워 넘긴다 (§6).
 
@@ -81,6 +81,8 @@ p
 ggsave("figures/fig-growth.pdf", p, width = 89, height = 66, units = "mm", device = cairo_pdf)
 ```
 
+- PDF 장치는 `pdf_device()`가 고른다. CRAN의 macOS용 R은 XQuartz가 없으면 cairo를 못 읽으므로("failed to load cairo DLL"), 그때는 `device = function(filename, ...) grDevices::quartz(type = "pdf", file = filename, ...)`를 넣는다. Quartz도 Arial과 Apple SD Gothic Neo를 내장한다 (2026-12-28 Mac 확인). 둘 다 없으면 `grDevices::pdf`.
+
 - ggpubfigs `theme_simple()`/`theme_grid()`는 저널 글자 크기로 줄여 `theme_bw() + theme()`로 풀어 넣는다. GitHub 패키지를 설치할 필요가 없다.
 - 원래 청크의 테마 호출은 지우지 않고 뒤에 덧붙인다. ggplot은 나중 테마가 이긴다.
 
@@ -107,7 +109,7 @@ ggsave("figures/fig-growth.pdf", p, width = 89, height = 66, units = "mm", devic
                                                journal_apply()    크기·글자·선·패널 글자 적용
                                                journal_check()    점검
                      ◀── 결과 JSON + 새 그림(.rds) + 문서용 코드 ──
-내보내기 ─▶ host가 ggsave() 실행 (cairo_pdf / svglite / ragg)
+내보내기 ─▶ host가 ggsave() 실행 (cairo_pdf 또는 quartz / svglite / ragg). 실패해도 세션의 플롯 장치에는 그리지 않음
 문서에 반영 ─▶ applyFigureConversion() ─▶ diff 승인
 어시스턴트에게 검토 ─▶ useAssistant.draft(문장 + 점검 결과)
 ```

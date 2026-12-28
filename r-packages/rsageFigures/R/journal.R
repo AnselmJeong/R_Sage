@@ -93,8 +93,8 @@ journal <- function(code, options = list(), envir = globalenv()) {
   name <- if (is.null(cap$target$assign)) "fig" else cap$target$assign
   steps <- journal_code(name, prof, opt$theme, family, patch, tidy)
   save <- sprintf(
-    'dir.create(%s, showWarnings = FALSE)\nggsave(%s, %s, width = %s, height = %s, units = "mm", device = cairo_pdf)',
-    expr_text(opt$dir), expr_text(file.path(opt$dir, paste0(opt$name, ".pdf"))), name, fmt(width), fmt(height)
+    'dir.create(%s, showWarnings = FALSE)\nggsave(%s, %s, width = %s, height = %s, units = "mm", device = %s)',
+    expr_text(opt$dir), expr_text(file.path(opt$dir, paste0(opt$name, ".pdf"))), name, fmt(width), fmt(height), pdf_device()$code
   )
   lines <- strsplit(code, "\n", fixed = TRUE)[[1]]
   orig <- lines[cap$target$first_line:cap$target$last_line]
@@ -138,13 +138,14 @@ journal_json <- function(code, options = list(), envir = globalenv(), plot_file 
 
 #' Save a finished figure (an .rds from journal_json) at its printed size
 #'
-#' @param format "pdf" (cairo_pdf, fonts embedded), "svg" (svglite, text
+#' @param format "pdf" (cairo_pdf, or Quartz on a Mac without cairo; fonts
+#'   embedded), "svg" (svglite, text
 #'   stays editable), "tiff" or "png" (ragg, at `ppi`).
 journal_export <- function(plot_file, path, format, width_mm, height_mm, ppi = 300) {
   p <- readRDS(plot_file)
   dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
   dev <- switch(format,
-    pdf = grDevices::cairo_pdf,
+    pdf = pdf_device()$fun,
     svg = if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else grDevices::svg,
     tiff = if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_tiff else "tiff",
     png = if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png",
@@ -153,9 +154,60 @@ journal_export <- function(plot_file, path, format, width_mm, height_mm, ppi = 3
   args <- list(path, p, width = width_mm, height = height_mm, units = "mm", device = dev)
   if (format %in% c("tiff", "png")) args$dpi <- ppi
   if (format == "tiff" && requireNamespace("ragg", quietly = TRUE)) args$compression <- "lzw"
+  # Anything drawn by a device that fails to open goes to this null device,
+  # not to the session's plot device (it would show up as an empty plot).
+  cur <- grDevices::dev.cur()
+  grDevices::pdf(NULL)
+  guard <- grDevices::dev.cur()
+  on.exit({
+    if (guard %in% grDevices::dev.list()) grDevices::dev.off(guard)
+    if (cur > 1 && cur %in% grDevices::dev.list()) grDevices::dev.set(cur)
+  }, add = TRUE)
+  if (file.exists(path)) unlink(path)
   do.call(ggplot2::ggsave, args)
+  if (!file.exists(path)) stop("파일을 쓰지 못했습니다: ", path)
   normalizePath(path)
 }
+
+#' The PDF device to use, and how to write it in document code
+#'
+#' cairo_pdf embeds fonts and handles Unicode, but CRAN's R for macOS needs
+#' XQuartz for it. Without a working cairo, macOS's own Quartz PDF device
+#' does the same (it embeds Arial and Apple SD Gothic Neo); elsewhere the
+#' plain pdf() device is the last resort.
+#'
+#' @return list(name, fun, code): `fun` takes ggsave()'s arguments, `code`
+#'   is the same as R code for ggsave(device = ).
+pdf_device <- function() {
+  if (cairo_works()) return(list(name = "cairo", fun = grDevices::cairo_pdf, code = "cairo_pdf"))
+  if (isTRUE(capabilities("aqua"))) {
+    return(list(
+      name = "quartz",
+      fun = function(filename, width, height, bg = "white", ...) grDevices::quartz(type = "pdf", file = filename, width = width, height = height, bg = bg),
+      code = 'function(filename, ...) grDevices::quartz(type = "pdf", file = filename, ...)'
+    ))
+  }
+  list(name = "pdf", fun = grDevices::pdf, code = "grDevices::pdf")
+}
+
+cairo_works <- local({
+  ok <- NULL
+  function() {
+    if (is.null(ok)) {
+      f <- tempfile(fileext = ".pdf")
+      before <- grDevices::dev.list()
+      ok <<- tryCatch(suppressWarnings({
+        grDevices::cairo_pdf(f)
+        opened <- setdiff(grDevices::dev.list(), before)
+        # A cairo that cannot load may open nothing: never close someone else's device.
+        if (length(opened)) grDevices::dev.off(opened[1])
+        length(opened) > 0 && file.exists(f) && file.size(f) > 0
+      }), error = function(e) FALSE)
+      unlink(f)
+    }
+    ok
+  }
+})
 
 # ---- code ------------------------------------------------------------------
 
