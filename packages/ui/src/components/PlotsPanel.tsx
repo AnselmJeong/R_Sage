@@ -14,6 +14,8 @@ import { confirmDialog, formDialog } from "./Dialogs";
 import { PlotIcon } from "./plotIcons";
 import { SavePlotDialog } from "./SavePlotDialog";
 import { applyToDocument, askAssistant, convertExecution, STATUS_LABEL, useFigures, type Conversion } from "../figures";
+import { applyJournalToDocument, exportJournal, journalExecution, mmToPx, reviewWithAssistant, useJournal, type JournalFigure } from "../journal";
+import { JOURNALS, type JournalTheme } from "@rsage/shared";
 import {
   customPolicy,
   displayScale,
@@ -202,7 +204,11 @@ export function PlotsPanel() {
     rootRef.current?.querySelector(".plot-thumb.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [current?.commId]);
 
-  const size = viewport && plotSize(prefs.policy, viewport, intrinsic);
+  const journalFig = useJournal((s) => (current?.executionId ? s.byExecution[current.executionId] : undefined));
+  const journalBusy = useJournal((s) => s.busy);
+  // A journal figure is drawn at its printed size (96 px per inch), whatever the sizing policy.
+  const printed = journalFig?.result.size ? { width: mmToPx(journalFig.result.size.width_mm), height: mmToPx(journalFig.result.size.height_mm) } : undefined;
+  const size = viewport && (printed ?? plotSize(prefs.policy, viewport, intrinsic));
   const scale = size && viewport ? displayScale(prefs.zoom, size, viewport) : 1;
   const dpr = window.devicePixelRatio || 1;
   const pixelRatio = Math.min(4, dpr * Math.max(1, scale));
@@ -294,7 +300,7 @@ export function PlotsPanel() {
   const conversion = useFigures((s) => (current?.executionId ? s.byExecution[current.executionId] : undefined));
   const figBusy = useFigures((s) => s.busy);
   // A converted plot's code is the tidyplots code, not the app's call that drew it.
-  const code = conversion?.result.code ?? exec?.code;
+  const code = journalFig?.result.code ?? conversion?.result.code ?? exec?.code;
 
   const historyPos: Exclude<HistoryPos, "auto"> =
     prefs.history === "auto" ? (panel && panel.width > panel.height * 1.4 ? "right" : "bottom") : prefs.history;
@@ -319,6 +325,15 @@ export function PlotsPanel() {
         >
           {PlotIcon.tidy}
           <span className="pt-label">tidyplots</span>
+        </button>
+        <button
+          className={`pt-btn pt-labeled ${journalFig ? "active" : ""}`}
+          title="저널 규격(폭, 글자 크기, 선 굵기)으로 다시 그리고 점검하기 (문서는 그대로)"
+          disabled={!code || journalBusy || !!journalFig}
+          onClick={() => current?.executionId && void journalExecution(current.executionId)}
+        >
+          {PlotIcon.journal}
+          <span className="pt-label">논문용</span>
         </button>
         <span className="pt-sep" />
         <ToolMenu
@@ -389,8 +404,8 @@ export function PlotsPanel() {
         />
         <span className="spacer" />
         {current && size && (
-          <span className="pt-info muted small" title="R이 그리는 크기">
-            {size.width}×{size.height}
+          <span className="pt-info muted small" title={printed ? "인쇄 크기 (100%로 보면 실제 크기)" : "R이 그리는 크기"}>
+            {printed && journalFig?.result.size ? `${journalFig.result.size.width_mm}×${journalFig.result.size.height_mm} mm` : `${size.width}×${size.height}`}
             {plots.length > 1 ? ` · ${idx + 1}/${plots.length}` : ""}
           </span>
         )}
@@ -411,7 +426,8 @@ export function PlotsPanel() {
         <ToolButton icon={PlotIcon.close} title="이 플롯 지우기" disabled={!current} onClick={() => current && remove(current)} />
         <ToolButton icon={PlotIcon.clear} title="모든 플롯 지우기" disabled={!plots.length} onClick={clearAll} />
       </div>
-      {conversion && current?.executionId && <ConversionBar conv={conversion} executionId={current.executionId} busy={figBusy} />}
+      {conversion && !journalFig && current?.executionId && <ConversionBar conv={conversion} executionId={current.executionId} busy={figBusy} />}
+      {journalFig && current?.executionId && <JournalBar fig={journalFig} executionId={current.executionId} busy={journalBusy} />}
       <div className="plot-body">
         <div className={`plot-stage ${prefs.zoom === "fit" ? "fit" : "zoomed"}`} ref={stageRef}>
           {current?.image && current.size ? (
@@ -539,6 +555,126 @@ function ConversionBar({ conv, executionId, busy }: { conv: Conversion; executio
         <div className="fig-notes muted small" title={[...r.notes, ...failed.map((c) => `${c.check}: ${c.before} → ${c.after}`)].join("\n")}>
           {failed.length > 0 ? `원본과 다름: ${failed.map((c) => c.check).join(", ")}. ` : ""}
           {r.notes.join(" ")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const JOURNAL_THEMES: [JournalTheme, string][] = [
+  ["simple", "단순 (theme_simple)"],
+  ["big", "큰 글자 (작은 패널용)"],
+  ["grid", "격자 (theme_grid)"],
+  ["keep", "원래 테마 유지"],
+];
+const RATIOS: [number, string][] = [
+  [0.75, "높이 3:4"],
+  [1, "정사각"],
+  [0.5, "높이 1:2"],
+  [1.25, "높이 5:4"],
+];
+
+/** Under the toolbar for a journal figure: journal, width, height, look, checks, export and applying it. */
+function JournalBar({ fig, executionId, busy }: { fig: JournalFigure; executionId: string; busy: boolean }) {
+  const r = fig.result;
+  const journal = JOURNALS.find((j) => j.id === fig.options.journal) ?? JOURNALS[0]!;
+  const width = r.size?.width_mm ?? journal.widths[0]!;
+  const height = r.size?.height_mm ?? Math.round(width * 0.75);
+  const fails = r.checks.filter((c) => c.level === "fail");
+  const warns = r.checks.filter((c) => c.level === "warn");
+  const tone = fails.length ? "bad" : warns.length ? "warn" : "ok";
+  const checkTitle = r.checks.map((c) => `${c.level === "ok" ? "✓" : c.level === "warn" ? "!" : "✗"} ${c.check}: ${c.value}${c.limit ? ` (기준 ${c.limit})` : ""}`).join("\n");
+  const redo = (o: Parameters<typeof journalExecution>[1]) => void journalExecution(executionId, o);
+  const ratio = RATIOS.find(([k]) => Math.abs(Math.round(width * k) - height) <= 1)?.[0];
+  const canApply = !!fig.sourceFile && /\.(qmd|rmd)$/i.test(fig.sourceFile);
+  const customHeight = async () => {
+    const v = await formDialog({
+      title: "그림 높이",
+      message: journal.id === "nature" ? "mm 단위 (Nature는 170mm까지)" : "mm 단위",
+      fields: [{ key: "h", label: "높이 (mm)", value: String(height), required: true }],
+      confirm: "적용",
+    });
+    const h = v && Math.round(Number(v.h));
+    if (h && h >= 20 && h <= 400) redo({ height_mm: h });
+    else if (v) useStore.getState().notify("높이는 20에서 400 사이의 mm여야 합니다.", "error");
+  };
+  return (
+    <div className="fig-bar">
+      <div className="fig-row">
+        <span className={`fig-status ${tone}`} title={checkTitle || undefined}>
+          규격 점검 {r.checks.length - fails.length - warns.length}/{r.checks.length}
+        </span>
+        <select className="select-small" title="저널" value={journal.id} disabled={busy} onChange={(e) => redo({ journal: e.target.value as any })}>
+          {JOURNALS.map((j) => (
+            <option key={j.id} value={j.id}>
+              {j.label}
+            </option>
+          ))}
+        </select>
+        <select className="select-small" title="폭 (저널의 단 폭)" value={String(width)} disabled={busy} onChange={(e) => redo({ width_mm: Number(e.target.value), height_mm: Math.round(Number(e.target.value) * (ratio ?? 0.75)) })}>
+          {[...new Set([...journal.widths, width])].map((w) => (
+            <option key={w} value={String(w)}>
+              {w} mm{journal.widths.indexOf(w) === 0 ? " (1단)" : journal.widths.indexOf(w) === journal.widths.length - 1 ? " (2단)" : ""}
+            </option>
+          ))}
+        </select>
+        <select
+          className="select-small"
+          title="높이"
+          value={ratio === undefined ? "custom" : String(ratio)}
+          disabled={busy}
+          onChange={(e) => (e.target.value === "custom" ? void customHeight() : redo({ height_mm: Math.round(width * Number(e.target.value)) }))}
+        >
+          {RATIOS.map(([k, l]) => (
+            <option key={k} value={String(k)}>
+              {l}
+            </option>
+          ))}
+          <option value="custom">{ratio === undefined ? `높이 ${height} mm` : "높이 직접…"}</option>
+        </select>
+        <select className="select-small" title="테마" value={fig.options.theme ?? "simple"} disabled={busy} onChange={(e) => redo({ theme: e.target.value as JournalTheme })}>
+          {JOURNAL_THEMES.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <span className="fig-spacer" />
+        <button className="btn btn-small" disabled={busy} onClick={() => reviewWithAssistant(fig)} title="그림과 점검 결과를 어시스턴트 입력란에 넣습니다">
+          어시스턴트에게 검토
+        </button>
+        <ToolMenu
+          icon={PlotIcon.save}
+          label="내보내기"
+          title={`${fig.options.dir ?? "figures"}/ 폴더에 인쇄 크기로 저장`}
+          disabled={busy || !r.plotFile}
+          items={() => [
+            { label: "PDF (글꼴 내장)", hint: "벡터", run: () => void exportJournal(fig, "pdf") },
+            { label: "SVG (글자 편집 가능)", hint: "벡터", run: () => void exportJournal(fig, "svg") },
+            { label: "TIFF", hint: "600 ppi", run: () => void exportJournal(fig, "tiff") },
+            { label: "PNG", hint: "600 ppi", run: () => void exportJournal(fig, "png") },
+            "-",
+            {
+              label: "코드 복사",
+              run: () => r.code && void navigator.clipboard.writeText(r.code).then(() => useStore.getState().notify("코드를 복사했습니다.")),
+            },
+          ]}
+        />
+        <button
+          className="btn btn-small btn-primary"
+          disabled={busy || !canApply}
+          title={canApply ? "청크에 테마, 크기, ggsave()를 넣습니다 (바뀌는 내용을 먼저 보여 줍니다)" : "Quarto 문서에서 실행한 그림만 문서에 반영할 수 있습니다"}
+          onClick={() => void applyJournalToDocument(fig)}
+        >
+          문서에 반영
+        </button>
+      </div>
+      {(fails.length > 0 || warns.length > 0 || r.notes.length > 0 || r.profile?.provisional) && (
+        <div className="fig-notes muted small" title={checkTitle}>
+          {[...fails, ...warns].map((c) => `${c.check} ${c.value}${c.note ? `: ${c.note}` : ""}`).join(" · ")}
+          {(fails.length || warns.length) && r.notes.length ? " · " : ""}
+          {r.notes.join(" ")}
+          {r.profile?.provisional ? " Cell 규격은 잠정값입니다. 저자 지침을 확인해 주세요." : ""}
         </div>
       )}
     </div>

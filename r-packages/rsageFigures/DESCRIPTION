@@ -11,6 +11,6 @@ Description: Reads the 'ggplot2' figure that a piece of R code draws, rewrites
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.2.0)
-Imports: ggplot2 (>= 3.5.0), rlang, jsonlite, grDevices, stats, utils
-Suggests: tidyplots (>= 0.4.0), dplyr, sf, testthat (>= 3.0.0)
+Imports: ggplot2 (>= 3.5.0), rlang, jsonlite, grDevices, grid, stats, utils
+Suggests: tidyplots (>= 0.4.0), dplyr, sf, patchwork, svglite, ragg, systemfonts, testthat (>= 3.0.0)
 Config/testthat/edition: 3

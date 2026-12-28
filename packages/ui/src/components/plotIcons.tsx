@@ -14,6 +14,13 @@ export const PlotIcon = {
       <path d="M11.5 1.5v3M10 3h3M13.5 7v2M12.5 8h2M5.5 2v2M4.5 3h2" />
     </>,
   ),
+  journal: I(
+    <>
+      <rect x="3" y="2" width="10" height="12" rx="1" />
+      <path d="M5.5 10.5 7.3 8l1.5 1.4 2-3" />
+      <path d="M5.5 4.5h5" />
+    </>,
+  ),
   back: I(<path d="M10 3.5 5.5 8l4.5 4.5" />),
   forward: I(<path d="M6 3.5 10.5 8 6 12.5" />),
   save: I(

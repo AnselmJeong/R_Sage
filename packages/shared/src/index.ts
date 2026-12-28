@@ -5,7 +5,7 @@
 // knows which shell it runs in. The page gets no privileged API beyond
 // these methods.
 
-import type { FigureConversion, FigureOptions } from "./figures";
+import type { FigureConversion, FigureOptions, JournalFormat, JournalOptions, JournalResult } from "./figures";
 
 // ---------- domain types ----------
 
@@ -885,6 +885,13 @@ export interface HostMethods {
    * in the session or the files changes.
    */
   "figures.convert": { params: { code: string; options?: FigureOptions }; result: FigureConversion };
+  /** 논문용: redraws the figure at a journal's size and checks it (R: rsageFigures::journal). */
+  "figures.journal": { params: { code: string; options?: JournalOptions }; result: JournalResult };
+  /** Saves a figure from figures.journal at its printed size; returns the absolute path. */
+  "figures.export": {
+    params: { plotFile: string; format: JournalFormat; name: string; dir?: string; width_mm: number; height_mm: number; ppi?: number };
+    result: { path: string };
+  };
 }
 
 export type MethodName = keyof HostMethods;
