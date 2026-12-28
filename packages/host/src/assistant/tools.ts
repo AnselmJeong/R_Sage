@@ -13,6 +13,7 @@ import { listFiles, searchText } from "../search";
 import type { ToolResult, ToolSpec } from "./types";
 import type { AnalysisService } from "../analysis/service";
 import { ANALYSIS_TOOL_NAMES, ANALYSIS_TOOL_SPECS, runAnalysisTool } from "./analysis-tools";
+import { figureGuide } from "./figure-guide";
 
 const MAX_OUTPUT = 20000;
 const MAX_READ = 120000;
@@ -77,6 +78,16 @@ export const TOOL_SPECS: ToolSpec[] = [
     name: "get_plot",
     description: "Get the most recent plot in the Plots pane as an image, to look at it.",
     parameters: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "get_figure_guide",
+    description:
+      "Read R Sage's guidance for publication figures before reviewing, improving or preparing a figure for a journal: review (find the most serious misreading first, units, denominators, n, uncertainty, caption and alt text), improve (change the look without changing the analysis), colorblind (second encodings, palettes, simulated colour vision), journal (Nature/Science/Cell sizes in mm, type in pt, line weights, export), individuals (show points, pairs, nesting, ties).",
+    parameters: {
+      type: "object",
+      properties: { topic: { type: "string", enum: ["review", "improve", "colorblind", "journal", "individuals"] } },
+      required: ["topic"],
+    },
   },
   {
     name: "read_conversation",
@@ -218,6 +229,9 @@ export async function runTool(
       const t = env.readConversation(need("id"));
       return t ? { output: t } : { output: "No such conversation in this project.", isError: true };
     }
+
+    case "get_figure_guide":
+      return { output: figureGuide(str(input?.topic)) };
 
     case "get_plot": {
       const plots = env.comms.list().filter((c) => c.target === "positron.plot");

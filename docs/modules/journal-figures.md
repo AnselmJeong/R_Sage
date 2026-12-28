@@ -1,6 +1,6 @@
 # 논문용 그림 다듬기
 
-_2026-12-28 · 설계안 (아직 구현 전) · 참고: [iris](https://github.com/JLSteenwyk/iris) (MIT, Jacob L. Steenwyk)_
+_2026-12-28 · 1차 구현 · 참고: [iris](https://github.com/JLSteenwyk/iris) (MIT, Jacob L. Steenwyk)_
 
 ## 1. 목적
 
@@ -32,10 +32,10 @@ iris는 17개 agent skill 묶음이다. 대부분은 LLM용 작업 지침이고,
 3. 막대에서 고른다. 저장되는 설정은 이 네 가지뿐이다.
    - 저널: Nature, Science, Cell(잠정), 일반
    - 폭: 저널의 단 폭 (Nature 89·183mm, Science 57·121·184mm, Cell 85·114·174mm, 일반은 89·178mm)
-   - 높이: 비율(가로 기준) 또는 mm. 저널 최대 높이를 넘으면 경고
+   - 높이: 가로의 3:4(기본), 정사각, 1:2, 5:4 또는 mm 직접. 저널 최대 높이를 넘으면 실패로 표시
    - 테마: 단순(`theme_simple`), 큰 글자(`theme_big_simple`), 격자(`theme_grid`), 원래 테마 유지
 4. 막대 오른쪽에 점검 배지가 뜬다 (§4). 누르면 무엇이 기준에 못 미치는지 보인다.
-5. **내보내기**: PDF(cairo_pdf, 글꼴 내장), SVG(svglite, 글자 편집 가능), TIFF/PNG(ragg, 저널 해상도 이상). 파일은 프로젝트의 `figures/`에 청크 라벨 이름으로 저장.
+5. **내보내기**: PDF(cairo_pdf, 글꼴 내장), SVG(svglite, 글자 편집 가능), TIFF/PNG(ragg, 600ppi). 파일은 프로젝트의 `figures/`에 청크 라벨 이름으로 저장.
 6. **문서에 반영**: 청크에 테마 코드와 `ggsave()` 줄을 넣고 `fig-width`/`fig-height`를 인치로 맞춘다. diff 승인, ⌘Z 가능. tidyplots와 같은 `applyFigureConversion()` 흐름을 쓴다.
 7. **어시스턴트에게 검토**: 그림, 청크 코드, 고른 저널 규격, 점검 결과를 어시스턴트 입력란에 채워 넘긴다 (§6).
 
@@ -62,7 +62,6 @@ ggplot을 고른 크기로 `ggplot_gtable()`해 실제 값을 읽는다. 결과�
 | 점 크기 | `min_marker_pt` 이상 | 레이어 `size` |
 | 패널 글자 | 패널이 여럿이면 있음, `panel_case` | patchwork tag, 패싯 수 |
 | 글꼴 | 내장 가능한 글꼴(Arial/Helvetica 권장) | `systemfonts::match_fonts()` |
-| 래스터 해상도 | `photo_ppi` 이상 | 내보내기 설정 |
 | 흑백에서 구별 | 색 말고도 모양·위치·라벨로 구별되는지 | 색 매핑만 있고 shape/linetype이 없으면 주의 |
 
 점검 결과는 "저널 제출 가능"을 뜻하지 않는다. 배지 문구도 "규격 점검"으로 하고, 최신 저자 지침은 사람이 확인한다고 적는다 (iris와 같은 태도).
@@ -82,14 +81,14 @@ p
 ggsave("figures/fig-growth.pdf", p, width = 89, height = 66, units = "mm", device = cairo_pdf)
 ```
 
-- ggpubfigs `theme_simple()`을 고르면 그 정의를 펼친 `theme()` 호출을 넣을지, `ggpubfigs::theme_simple()`을 쓰고 setup 청크에 설치 안내를 넣을지 정해야 한다. 제안: 펼친 `theme()`로 넣는다 (GitHub 패키지를 설치할 필요가 없음). 정할 것.
+- ggpubfigs `theme_simple()`/`theme_grid()`는 저널 글자 크기로 줄여 `theme_bw() + theme()`로 풀어 넣는다. GitHub 패키지를 설치할 필요가 없다.
 - 원래 청크의 테마 호출은 지우지 않고 뒤에 덧붙인다. ggplot은 나중 테마가 이긴다.
 
 ## 6. 어시스턴트 그림 지침
 
 지금 어시스턴트(claude CLI)는 외부 skill을 끄고 R Sage 도구만 쓰므로 iris skill을 그대로 설치하지 않는다. 대신 R Sage가 지침을 가진다.
 
-- 새 도구 `get_figure_guide(topic)`: topic은 `review`(검토), `improve`(개선), `colorblind`(색각), `journal`(저널 준비), `individuals`(개별 관측치). 각 지침은 `packages/host/src/assistant/figure-guide/*.md`에 R 전용으로 새로 쓴 짧은 글(각 2KB 안팎). iris 지침을 요약·번안했다고 머리에 밝힌다.
+- 새 도구 `get_figure_guide(topic)`: topic은 `review`(검토), `improve`(개선), `colorblind`(색각), `journal`(저널 준비), `individuals`(개별 관측치). 지침은 `packages/host/src/assistant/figure-guide.ts`에 R 전용으로 새로 쓴 짧은 영어 글(주제마다 2KB 안팎)이다. 머리에 iris 지침을 요약·번안했다고 밝힌다.
 - 시스템 프롬프트에 한 줄: 사용자가 그림을 논문용으로 다듬거나 검토해 달라고 하면 `get_figure_guide`를 먼저 읽고, `get_plot`으로 그림을 본다.
 - 지침의 핵심 (iris에서):
   - 검토는 가장 큰 오독 하나부터 말한다. 수치·집단·단위·불확실성은 바꾸지 않는다.
@@ -124,8 +123,14 @@ ggsave("figures/fig-growth.pdf", p, width = 89, height = 66, units = "mm", devic
 3. **어시스턴트 지침**과 `get_figure_guide`, '어시스턴트에게 검토' 버튼.
 4. 나중에: 플롯 창 색각 시뮬레이션 보기, 여러 그림을 한 판(patchwork)으로 묶는 도구.
 
-## 9. 정할 것
+## 9. 정한 기본값 (2026-12-28, 바꾸기 쉬움)
 
-- ggpubfigs 테마를 펼친 `theme()`로 넣을지, `ggpubfigs::`로 부를지 (§5, 제안은 펼치기).
-- 글꼴 기본값: Arial(Nature·Science 권장)로 할지, 사용자 글꼴을 유지할지. 한글 라벨이 있으면 Arial에 한글이 없으므로 한글 글꼴로 대체해야 함.
-- 내보내기 폴더 이름 (`figures/` 제안).
+- 테마는 풀어 쓴 `theme_bw() + theme()`로 넣는다 (`journal_code()` 한 곳).
+- 글꼴은 Arial. 축 제목·눈금·범례·라벨에 한글이 있으면 Apple SD Gothic Neo(없으면 Noto Sans KR, 나눔고딕 순)로 바꾸고 알린다 (`korean_family()`). `family` 옵션으로 바꿀 수 있다.
+- 내보내기와 `ggsave()` 폴더는 `figures/` (`dir` 옵션).
+
+## 10. 확인
+
+- R: `r-packages/rsageFigures/tests/testthat/test-journal.R` (규격표, 코드 생성과 단독 실행, 숫자 보존, 글자·선·점·높이·폭 점검, 흑백 구별, patchwork 패널 글자, tidyplots, 한글 글꼴, 내보내기 크기).
+- TS: `packages/ui/test/journal.test.ts` (문서 반영과 청크 옵션), `packages/host/test/figure-guide.test.ts`, `packages/host/test/figures.test.ts` (세션에서 실행, 내보내기 경로 제한).
+- Mac 확인(Mac 스레드): 플롯 창 100%에서 실제 크기, 막대 모양, Arial과 한글 글꼴로 PDF 내보내기(글꼴 내장), 문서에 반영 후 `quarto render`.

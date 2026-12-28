@@ -570,6 +570,8 @@ export class Host {
       "analysis.code": ({ id }) => this.analyses.code(id),
       "analysis.showPlot": ({ id, plotId }) => this.analyses.showPlot(id, plotId),
       "figures.convert": ({ code, options }) => this.figures.convert(code, options),
+      "figures.journal": ({ code, options }) => this.figures.journal(code, options),
+      "figures.export": (p) => this.figures.export(p),
     };
     return h;
   }

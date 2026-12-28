@@ -504,6 +504,7 @@ const TOOL_LABEL: Record<string, string> = {
   run_r: "R 코드 실행",
   get_variables: "변수 보기",
   get_plot: "플롯 보기",
+  get_figure_guide: "그림 지침 읽기",
   read_conversation: "지난 대화 읽기",
   write_file: "파일 쓰기",
   edit_file: "파일 수정",

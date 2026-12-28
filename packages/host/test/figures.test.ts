@@ -3,7 +3,7 @@
 // user's objects are untouched. Needs Ark (or RSAGE_TEST_IRKERNEL=1) and an R
 // with tidyplots installed.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discoverR, findArk } from "@rsage/kernel";
@@ -51,6 +51,31 @@ live("figure conversion in a live session", async () => {
     // The chunk's own assignment ran in a child environment.
     expect((await host.session.evalText("cat(nrow(tg))")).trim()).toBe("60");
     expect((await host.session.evalText("cat('tidyplots' %in% .packages())")).trim()).toBe("FALSE");
+  }, 240_000);
+
+  test("redraws a figure for a journal, checks it and exports it into figures/", async () => {
+    const code = 'p <- ggplot(tg, aes(supp, len)) +\n  geom_boxplot() +\n  labs(y = "치아 길이")\np';
+    const res = await call("figures.journal", { code, options: { journal: "nature", width_mm: 89, height_mm: 60, name: "fig-tooth" } });
+    if (res.status === "missing") {
+      console.warn(`skipping: R packages missing: ${res.missing.join(", ")}`);
+      return;
+    }
+    expect(res.status).toBe("ok");
+    expect(res.target).toMatchObject({ first_line: 1, last_line: 3, assign: "p" });
+    expect(res.code).toContain("theme_bw(base_size = 7");
+    expect(res.code).toContain('ggsave("figures/fig-tooth.pdf", p, width = 89, height = 60');
+    expect(res.chunk_options).toEqual({ "fig-width": 3.5, "fig-height": 2.36 });
+    // Hangul in the labels: not Arial.
+    expect(res.family).not.toBe("Arial");
+    expect(res.checks.find((c: any) => c.check === "가장 작은 글자")?.level).toBe("ok");
+    expect(res.plotFile).toBeString();
+    expect(res.previewExecutionId).toBeString();
+    expect((await host.session.evalText("cat(exists('p'))")).trim()).toBe("FALSE");
+    const out = await call("figures.export", { plotFile: res.plotFile, format: "pdf", name: "fig-tooth", width_mm: 89, height_mm: 60 });
+    expect(out.path).toBe(join(proj, "figures", "fig-tooth.pdf"));
+    expect(existsSync(out.path)).toBe(true);
+    await expect(call("figures.export", { plotFile: "/etc/passwd", format: "pdf", name: "x", width_mm: 89, height_mm: 60 })).rejects.toThrow();
+    await expect(call("figures.export", { plotFile: res.plotFile, format: "pdf", name: "x", dir: "../out", width_mm: 89, height_mm: 60 })).rejects.toThrow();
   }, 240_000);
 
   test("reports base graphics as work for the assistant", async () => {

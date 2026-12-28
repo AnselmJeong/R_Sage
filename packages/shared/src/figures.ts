@@ -41,6 +41,114 @@ export interface FigureConversion {
   previewExecutionId?: string;
 }
 
+// ----- 논문용 (journal-ready figures) -----
+
+export type JournalId = "nature" | "science" | "science-art" | "cell" | "general";
+export type JournalTheme = "simple" | "big" | "grid" | "keep";
+export type JournalFormat = "pdf" | "svg" | "tiff" | "png";
+
+export interface JournalOptions {
+  journal?: JournalId;
+  width_mm?: number;
+  /** Omitted: three quarters of the width. */
+  height_mm?: number;
+  theme?: JournalTheme;
+  /** Omitted: Arial, or a Korean font when the figure has Hangul. */
+  family?: string;
+  /** File name (no extension) for ggsave() in the document code: the chunk label. */
+  name?: string;
+  /** Folder for exports and ggsave() (relative to the project). */
+  dir?: string;
+}
+
+export interface JournalProfile {
+  journal: JournalId;
+  widths: number[];
+  max_height_mm: number | null;
+  min_pt: number;
+  max_pt: number | null;
+  base_pt: number;
+  panel_pt: number;
+  panel_case: "lower" | "upper";
+  min_stroke_pt: number | null;
+  min_marker_pt: number | null;
+  photo_ppi: number;
+  provisional: boolean;
+}
+
+export interface JournalCheck {
+  check: string;
+  value: string;
+  limit: string;
+  level: "ok" | "warn" | "fail";
+  note?: string | null;
+}
+
+export interface JournalResult {
+  kind: string | null;
+  /** ok · none (no ggplot here) · error · missing (R packages to install, see missing). */
+  status: "ok" | "none" | "error" | "missing";
+  /** Code for the target lines: the figure's own code, the journal look and ggsave(). */
+  code?: string | null;
+  target?: { first_line: number; last_line: number; assign?: string | null } | null;
+  /** Chunk options to set, in inches. */
+  chunk_options?: Record<string, number> | null;
+  size?: { width_mm: number; height_mm: number } | null;
+  family?: string | null;
+  profile?: JournalProfile | null;
+  checks: JournalCheck[];
+  notes: string[];
+  message?: string | null;
+  missing?: string[];
+  /** Execution that drew the finished figure in the Plots pane. */
+  previewExecutionId?: string;
+  /** Where the finished figure is kept for exporting (host side). */
+  plotFile?: string;
+}
+
+/** Journals as the 논문용 bar lists them. */
+export const JOURNALS: { id: JournalId; label: string; widths: number[] }[] = [
+  { id: "nature", label: "Nature", widths: [89, 183] },
+  { id: "science", label: "Science", widths: [57, 121, 184] },
+  { id: "cell", label: "Cell (잠정)", widths: [85, 114, 174] },
+  { id: "science-art", label: "Science (AAAS art)", widths: [90, 183] },
+  { id: "general", label: "일반", widths: [89, 178] },
+];
+
+/**
+ * Writes a journal figure into a .qmd: replaces the target lines like a
+ * tidyplots conversion (no library added) and sets the chunk's #| options
+ * (fig-width, fig-height), replacing ones it already has.
+ */
+export function applyJournalFigure(
+  text: string,
+  ranCode: string,
+  target: { first_line: number; last_line: number },
+  newCode: string,
+  chunkOptions: Record<string, number | string>,
+): FigureEdit | null {
+  const edit = applyFigureConversion(text, ranCode, target, newCode, { library: null });
+  if (!edit) return null;
+  const lines = edit.text.split("\n");
+  const chunk = rChunkRanges(lines).find((c) => c.start <= edit.line - 1 && edit.line - 1 < c.end);
+  if (!chunk) return edit;
+  let line = edit.line;
+  let last = chunk.start; // after the last #| line
+  while (last < chunk.end && /^\s*#\|/.test(lines[last]!)) last++;
+  for (const [key, value] of Object.entries(chunkOptions)) {
+    const re = new RegExp(`^\\s*#\\|\\s*${key.replace(/[-]/g, "\\-")}\\s*:`);
+    const at = lines.slice(chunk.start, last).findIndex((l) => re.test(l));
+    const opt = `#| ${key}: ${value}`;
+    if (at >= 0) lines[chunk.start + at] = opt;
+    else {
+      lines.splice(last, 0, opt);
+      last++;
+      line++;
+    }
+  }
+  return { text: lines.join("\n"), line, addedLibrary: false };
+}
+
 export interface FigureEdit {
   /** New text of the whole file. */
   text: string;
@@ -58,7 +166,14 @@ export interface FigureEdit {
  * chunk labelled setup, else the first R chunk). Returns null when the code
  * is no longer in the file.
  */
-export function applyFigureConversion(text: string, ranCode: string, target: { first_line: number; last_line: number }, newCode: string): FigureEdit | null {
+export function applyFigureConversion(
+  text: string,
+  ranCode: string,
+  target: { first_line: number; last_line: number },
+  newCode: string,
+  opts: { library?: string | null } = {},
+): FigureEdit | null {
+  const library = opts.library === undefined ? "tidyplots" : opts.library;
   const lines = text.split("\n");
   const ran = ranCode.replace(/\n+$/, "").split("\n");
   const chunks = rChunkRanges(lines);
@@ -83,7 +198,7 @@ export function applyFigureConversion(text: string, ranCode: string, target: { f
   lines.splice(from, to - from, ...replacement);
   let line = from + 1;
 
-  const loads = /\blibrary\(\s*["']?tidyplots["']?\s*\)|\brequire\(\s*["']?tidyplots/.test(text);
+  const loads = !library || new RegExp(`\\blibrary\\(\\s*["']?${library}["']?\\s*\\)|\\brequire\\(\\s*["']?${library}`).test(text);
   if (!loads) {
     const after = rChunkRanges(lines);
     const setup = after.find((c) => lines.slice(c.start, c.end).some((l) => /^\s*#\|\s*label:\s*setup\s*$/.test(l))) ?? after.find((c) => /setup/.test(lines[c.start - 1] ?? "")) ?? after[0];
@@ -93,11 +208,11 @@ export function applyFigureConversion(text: string, ranCode: string, target: { f
       // After the chunk's other library() calls, so tidyplots loads last.
       let j = i;
       for (let k = i; k < setup.end; k++) if (/^\s*library\(/.test(lines[k]!)) j = k + 1;
-      lines.splice(j, 0, "library(tidyplots)");
+      lines.splice(j, 0, `library(${library})`);
       if (j < line) line++;
     }
   }
-  return { text: lines.join("\n"), line, addedLibrary: !loads };
+  return { text: lines.join("\n"), line, addedLibrary: !!library && !loads };
 }
 
 /** R chunks as [start, end) line ranges of their code (0-based). */
